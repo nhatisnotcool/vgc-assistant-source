@@ -5,7 +5,7 @@ States are snapshots at turn start. Actions are observed protocol actions, not
 claims about optimal play. Hidden information is never guessed.
 """
 from __future__ import annotations
-import argparse, json, re
+import argparse, copy, json, re
 from pathlib import Path
 
 def lines_of(log):
@@ -65,7 +65,7 @@ class Extractor:
         return mon
 
     def snapshot(self):
-        return {
+        return copy.deepcopy({
             "turn": self.turn, "format": self.replay.get("formatid") or self.replay.get("format"),
             "players": dict(self.players),
             "teams": {s: [dict(m) for m in mons] for s, mons in self.teams.items()},
@@ -73,7 +73,7 @@ class Extractor:
             "weather": self.weather, "terrain": self.terrain,
             "pseudo_weather": dict(self.pseudo),
             "side_conditions": {s: dict(v) for s, v in self.conditions.items()},
-        }
+        })
 
     def event(self, kind, **data):
         self.events.append({"kind": kind, "turn": self.turn, **data})
@@ -224,6 +224,17 @@ class Extractor:
             elif cmd == "tie":
                 self.ended = True
         self.flush()
+        # The winner is only known at the end of the replay. Backfill it onto
+        # every turn example after parsing so earlier turns receive outcome labels.
+        winning_side = next((s for s, n in self.players.items()
+                             if self.winner and n.lower() == self.winner.lower()), None)
+        for row in self.rows:
+            row["outcome"] = {
+                "winner": self.winner,
+                "winning_side": winning_side,
+                "won": row["acting_side"] == winning_side if winning_side else None,
+                "battle_ended": self.ended,
+            }
         return self.rows
 
 def main():
