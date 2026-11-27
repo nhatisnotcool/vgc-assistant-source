@@ -177,9 +177,15 @@ class Extractor:
             elif cmd == "turn":
                 self.flush()
                 try:
-                    self.turn = int(a[0])
+                    next_turn = int(a[0])
                 except (IndexError, ValueError):
-                    self.turn += 1
+                    next_turn = self.turn + 1
+                if next_turn == 1:
+                    # Lead deployment events belong to team preview, not turn one.
+                    self.events = []
+                    self.timeline = []
+                    self.sequence = 0
+                self.turn = next_turn
                 if self.turn == 1 and self.preview_state is None:
                     self.preview_state = self.snapshot()
                 self.start_state = self.snapshot()
