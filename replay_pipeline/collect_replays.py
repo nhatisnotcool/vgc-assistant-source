@@ -11,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from weights import ladder_sample_weight
+
 API = "https://replay.pokemonshowdown.com"
 DEFAULT_FORMATS = "gen9championsvgc2026regmc,gen9championsvgc2026regmcbo3"
 UA = "VGC-Assistant-Offline-Research/0.1 (public replay collector)"
@@ -89,12 +91,12 @@ def collect_ladder(formats, out_dir, min_rating, max_pages, max_replays, delay):
                         "players": replay.get("players") or row.get("players"),
                         "uploadtime": replay.get("uploadtime") or row.get("uploadtime"),
                         "event_name": None, "event_stage": None,
-                        "weight": round(1.0 + min(1.0, max(0.0, (rating - 1300) / 700)), 3),
+                        "weight": ladder_sample_weight(rating),
                         "replay_id": rid,
                     }
                     save_replay(replay, metadata, out_dir)
                     saved += 1
-                    print(f"[ladder] saved {rid} (rating {rating})")
+                    print(f"[ladder] saved {rid} (rating {rating}, weight {metadata['weight']:g}x)")
                 except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
                     skipped += 1
                     print(f"[ladder] skipped {rid}: {exc}", file=sys.stderr)
@@ -158,7 +160,8 @@ def collect_tournaments(manifest, out_dir, delay):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--formats", default=DEFAULT_FORMATS)
-    p.add_argument("--min-rating", type=int, default=1400)
+    p.add_argument("--min-rating", type=int, default=1400,
+                   help="Minimum ladder rating to collect (default: 1400; includes 1700+ games)")
     p.add_argument("--max-pages", type=int, default=4)
     p.add_argument("--max-replays", type=int, default=500)
     p.add_argument("--delay", type=float, default=0.8)
