@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse, copy, json, re
 from pathlib import Path
 
-from weights import ladder_sample_weight
+from weights import ladder_sample_weight, duration_sample_weight
 
 def lines_of(log):
     if isinstance(log, list):
@@ -32,13 +32,16 @@ def condition(raw):
             "status": parts[1] if len(parts) > 1 and parts[1] != "fnt" else None,
             "fainted": "fnt" in parts}
 
-def replay_sample_weight(meta):
+def replay_sample_weight(meta, turns):
     if meta.get("source_type") == "high_rated_ladder":
-        return ladder_sample_weight(meta.get("rating"))
-    try:
-        return float(meta.get("weight") or 1.0)
-    except (TypeError, ValueError):
-        return 1.0
+        base = ladder_sample_weight(meta.get("rating"))
+    else:
+        try:
+            base = float(meta.get("weight") or 1.0)
+        except (TypeError, ValueError):
+            base = 1.0
+    duration = duration_sample_weight(turns)
+    return round(base * duration, 3)
 
 class Extractor:
     def __init__(self, replay):
@@ -61,6 +64,17 @@ class Extractor:
         self.preview_state = None
         self.events = []
         self.rows = []
+        self.battle_turns = sum(
+            1 for line in lines_of(replay.get("log", []))
+            if line.startswith("|turn|")
+        )
+        self.duration_weight = duration_sample_weight(self.battle_turns)
+        self.rating_weight = (ladder_sample_weight(self.meta.get("rating"))
+                              if self.meta.get("source_type") == "high_rated_ladder"
+                              else float(self.meta.get("weight") or 1.0))
+
+    def sample_weight(self):
+        return round(self.rating_weight * self.duration_weight, 3)
 
     def find_mon(self, side, ident, details=None):
         _, _, nick = ident_parts(ident)
@@ -116,7 +130,10 @@ class Extractor:
                 "outcome": {"winner": self.winner, "winning_side": winning_side,
                             "won": side == winning_side if winning_side else None,
                             "battle_ended": self.ended},
-                "source": self.meta, "sample_weight": replay_sample_weight(self.meta),
+                "source": self.meta, "battle_turns": self.battle_turns,
+                "rating_weight": self.rating_weight,
+                "duration_weight": self.duration_weight,
+                "sample_weight": self.sample_weight(),
                 "label_quality": "observed_action_not_expert_annotation",
             })
         self.actions = {"p1": [], "p2": []}
@@ -259,7 +276,10 @@ class Extractor:
                         "events_during_turn": [],
                         "outcome": {"winner": self.winner, "winning_side": None,
                                     "won": None, "battle_ended": self.ended},
-                        "source": self.meta, "sample_weight": replay_sample_weight(self.meta),
+                        "source": self.meta, "battle_turns": self.battle_turns,
+                        "rating_weight": self.rating_weight,
+                        "duration_weight": self.duration_weight,
+                        "sample_weight": self.sample_weight(),
                         "label_quality": "observed_lead_not_expert_annotation",
                     })
         winning_side = next((s for s, n in self.players.items()
@@ -282,21 +302,21 @@ def main():
     files = sorted(args.raw_dir.glob("*.json"))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     written = invalid = 0
-    with args.out.open("w", encoding="utf-8") as out:
-        for path in files:
-            try:
-                replay = json.loads(path.read_text(encoding="utf-8"))
-                fmt = str(replay.get("formatid") or replay.get("format") or "")
-                normalized_fmt = re.sub(r"[^a-z0-9]", "", fmt.lower())
-                if args.format_contains and args.format_contains.lower() not in normalized_fmt:
-                    continue
-                rows = Extractor(replay).parse()
+    for path in files:
+        try:
+            replay = json.loads(path.read_text(encoding="utf-8"))
+            fmt = str(replay.get("formatid") or replay.get("format") or "")
+            normalized_fmt = re.sub(r"[^a-z0-9]", "", fmt.lower())
+            if args.format_contains and args.format_contains.lower() not in normalized_fmt:
+                continue
+            rows = Extractor(replay).parse()
+            with args.out.open("a", encoding="utf-8") as out:
                 for row in rows:
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                     written += 1
-            except (OSError, ValueError, TypeError, KeyError) as exc:
-                invalid += 1
-                print(f"[extract] skipped {path.name}: {exc}")
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            invalid += 1
+            print(f"[extract] skipped {path.name}: {exc}")
     print(f"Extracted {written} side-turn examples from {len(files)} replay files; {invalid} invalid.")
     print(f"Dataset: {args.out.resolve()}")
     return 0
