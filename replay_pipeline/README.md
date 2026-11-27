@@ -15,6 +15,7 @@ Run from repository root in PowerShell:
 py .\replay_pipeline\collect_replays.py
 py .\replay_pipeline\extract_decisions.py
 py .\replay_pipeline\validate_dataset.py
+py -m unittest discover -s .\replay_pipeline -p "test_*.py"
 \`\`\`
 
 Defaults: both Champions Reg M-C format IDs, ladder rating at least 1400, up to 4 search pages per format, 500 ladder downloads maximum, 0.8 seconds between replay downloads.
