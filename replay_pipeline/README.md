@@ -10,14 +10,26 @@ Offline data collection and decision extraction for the Showdown VGC Assistant. 
 
 The default minimum is **1400**, so 1700+ games are included automatically. Initial sample weights prioritize higher-rated games:
 
-| Ladder rating | Sample weight |
+| Ladder rating | Rating weight |
 |---|---:|
 | 1400–1599 | 1.0× |
 | 1600–1799 | 1.5× |
 | 1800–1999 | 2.0× |
 | 2000+ | 3.0× |
 
-These are sampling priorities, not claims that every move in a higher-rated replay is correct. The extractor recalculates ladder weights from each replay's recorded rating, so existing downloaded JSON files receive the current policy without being downloaded again.
+## Battle-duration policy
+
+Duration is measured by the number of `|turn|` records in the replay. It is a weak quality signal, not a measure of strategic correctness:
+
+| Battle length | Duration weight |
+|---|---:|
+| 1–3 turns | 0.65× |
+| 4–6 turns | 0.85× |
+| 7+ turns | 1.0× |
+
+We only softly downweight very short games. A short replay can still contain a valuable tactical sequence; longer games are not automatically better. The final sample weight is rating (or tournament source) weight multiplied by duration weight. Both components and total turn count are stored on each extracted example.
+
+The extractor recalculates weights from each replay's metadata and log, so existing downloaded JSON files receive the current policy without being downloaded again.
 
 ## Requirements
 Python 3.10+; standard library only.
@@ -28,7 +40,7 @@ Run from repository root in PowerShell:
 py .\replay_pipeline\collect_replays.py
 py .\replay_pipeline\extract_decisions.py
 py .\replay_pipeline\validate_dataset.py
-py -m unittest discover -s .\replay_pipeline -p "test_*.py"
+py -m unittest discover -s .\replay_pipeline -p "test_*.py" -v
 ```
 
 Defaults: both Champions Reg M-C format IDs, ladder rating at least 1400, up to 4 search pages per format, 500 ladder downloads maximum, 0.8 seconds between replay downloads.
@@ -60,7 +72,7 @@ Top-cut rows receive a higher initial sampling weight. That is not a claim that 
 - `data/raw-replays/`: one replay JSON per file
 - `data/datasets/decisions.jsonl`: one example per acting side per turn
 
-Each example includes the start-of-turn state, observed actions, events during the turn, battle outcome if present, provenance, sample weight, and an explicit `observed_action_not_expert_annotation` label.
+Each example includes the start-of-turn state, observed actions, events during the turn, battle outcome if present, provenance, battle length, component weights, final sample weight, and an explicit `observed_action_not_expert_annotation` label.
 
 ## Important limitations
 1. A replay records what someone did, not whether it was optimal.
