@@ -25,7 +25,7 @@ def main():
             seen.add(eid)
             if row.get("acting_side") not in ("p1", "p2"): problems.append(f"line {line_no}: invalid acting_side")
             if not row.get("state") or not row.get("actions"): problems.append(f"line {line_no}: missing state/actions")
-            if row.get("label_quality") != "observed_action_not_expert_annotation":
+            if row.get("label_quality") not in ("observed_action_not_expert_annotation", "observed_lead_not_expert_annotation"):
                 problems.append(f"line {line_no}: unexpected label_quality")
             counts["actions"] += len(row.get("actions") or [])
             if row.get("outcome", {}).get("won") is not None: counts["labelled_outcomes"] += 1
