@@ -47,6 +47,8 @@ class Extractor:
         self.ended = False
         self.start_state = None
         self.actions = {"p1": [], "p2": []}
+        self.leads = {"p1": [], "p2": []}
+        self.preview_state = None
         self.events = []
         self.rows = []
 
@@ -116,6 +118,8 @@ class Extractor:
                 self.flush()
                 try: self.turn = int(a[0])
                 except (IndexError, ValueError): self.turn += 1
+                if self.turn == 1:
+                    self.preview_state = self.snapshot()
                 self.start_state = self.snapshot()
             elif cmd == "player" and len(a) >= 2:
                 self.players[a[0]] = a[1]
@@ -134,7 +138,11 @@ class Extractor:
                 mon["fainted"] = mon["condition"]["fainted"]
                 if prev: prev["active"] = False
                 self.active[pos] = mon
-                if self.turn:
+                if self.turn == 1 and prev is None and cmd == "switch":
+                    # Initial active sends are team-preview lead choices, not turn-1 switches.
+                    self.leads[side].append({"type": "lead_deployment", "position": pos,
+                                             "pokemon": mon.get("species"), "nickname": nick})
+                elif self.turn:
                     self.add(side, {"type": "switch", "position": pos,
                                     "from_species": prev.get("species") if prev else None,
                                     "to_species": mon.get("species"), "nickname": nick,
@@ -224,6 +232,20 @@ class Extractor:
             elif cmd == "tie":
                 self.ended = True
         self.flush()
+        # Initial active Pokémon are a separate team-preview/lead decision.
+        if self.preview_state is not None:
+            for side in ("p1", "p2"):
+                if self.leads[side]:
+                    self.rows.append({
+                        "example_id": f"{self.rid}:preview:{side}",
+                        "replay_id": self.rid, "turn": 0, "acting_side": side,
+                        "state": self.preview_state, "actions": self.leads[side],
+                        "events_during_turn": [],
+                        "outcome": {"winner": self.winner, "winning_side": None,
+                                    "won": None, "battle_ended": self.ended},
+                        "source": self.meta, "sample_weight": float(self.meta.get("weight") or 1.0),
+                        "label_quality": "observed_lead_not_expert_annotation",
+                    })
         # The winner is only known at the end of the replay. Backfill it onto
         # every turn example after parsing so earlier turns receive outcome labels.
         winning_side = next((s for s, n in self.players.items()
