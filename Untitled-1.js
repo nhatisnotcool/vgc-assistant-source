@@ -2294,7 +2294,7 @@
         const specialIncoming = incomingMoveCategories.filter((category) => category === 'Special').length;
 
         if (moveId === 'auroraveil' && !sideConditions.auroraveil &&
-            (weatherId === 'snow' || weatherId === 'hail')) {
+            (weatherId === 'snow' || weatherId === 'hail' || weatherId === 'snowscape')) {
           const teamThreatened = builtAllies.some((ally) => maxThreatOnAlly[ally.pos] && maxThreatOnAlly[ally.pos].koRisk);
           tactics.push({
             move: move.name, target: 'your side',
