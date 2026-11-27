@@ -1,51 +1,54 @@
-# VGC replay training pipeline
+# VGC replay data pipeline
 
-Offline data collection and decision extraction for the Showdown VGC Assistant. It does not automate battles or submit moves.
+Offline collection and extraction for the Showdown VGC Assistant. It does not automate battles or submit moves.
 
-## Sources
-- **High-rated ladder:** public Showdown replays in Champions Reg M-C and its BO3 variant, filtered by replay rating.
-- **Tournament:** public replay IDs explicitly added to `tournament_manifest.csv`. Event stage and provenance are recorded, not guessed.
+## Sources and sampling weights
+- High-rated ladder replays are collected from public Showdown replays in Champions Reg M-C and its BO3 variant.
+- Tournament replays must be entered explicitly in `tournament_manifest.csv`; event provenance is not guessed.
+- Ladder rating weights: 1400–1599 = 1.0x; 1600–1799 = 1.5x; 1800–1999 = 2.0x; 2000+ = 3.0x.
+- Duration weights: 1–3 turns = 0.65x; 4–6 turns = 0.85x; 7+ turns = 1.0x.
+- These are sampling priorities only, not claims that actions are good. The extractor recalculates weights on each run.
 
-## Ladder rating policy
+## Extracted information
+Each side-turn example contains:
+- Start-of-turn state, observed own actions, and the opponent's observed actions.
+- A sequence-numbered turn timeline combining both sides' actions and protocol events.
+- Tactical observations: HP changes, faints, status changes, stat changes, weather/terrain/field and side-condition changes, item/ability reveals, Mega/Tera use, and battle markers such as misses, immunities, critical hits and effectiveness.
+- Battle outcome when the replay identifies a winner.
+- Rating, duration and combined sample weights.
+- An explicit unreviewed decision-quality record.
 
-The default minimum is **1400**, so 1700+ games are included automatically. Initial sample weights prioritize higher-rated games:
+**Important:** Tactical events are chronological evidence, not automatically attributed to a specific move. Opponent actions are recorded as observed responses in the same turn; the pipeline does not claim that every later action was caused by the preceding move. Winner/outcome is not used as a decision-quality label.
 
-| Ladder rating | Rating weight |
-|---|---:|
-| 1400–1599 | 1.0× |
-| 1600–1799 | 1.5× |
-| 1800–1999 | 2.0× |
-| 2000+ | 3.0× |
-
-## Battle-duration policy
-
-Duration is measured by the number of `|turn|` records in the replay. It is a weak quality signal, not a measure of strategic correctness:
-
-| Battle length | Duration weight |
-|---|---:|
-| 1–3 turns | 0.65× |
-| 4–6 turns | 0.85× |
-| 7+ turns | 1.0× |
-
-We only softly downweight very short games. A short replay can still contain a valuable tactical sequence; longer games are not automatically better. The final sample weight is rating (or tournament source) weight multiplied by duration weight. Both components and total turn count are stored on each extracted example.
-
-The extractor recalculates weights from each replay's metadata and log, so existing downloaded JSON files receive the current policy without being downloaded again.
-
-## Requirements
-Python 3.10+; standard library only.
-
-Run from repository root in PowerShell:
+## Human decision review
+After extraction, create a review queue:
 
 ```powershell
-py .\replay_pipeline\collect_replays.py
-py .\replay_pipeline\extract_decisions.py
-py .\replay_pipeline\validate_dataset.py
-py -m unittest discover -s .\replay_pipeline -p "test_*.py" -v
+py .\replay_pipeline\create_review_queue.py
 ```
 
-Defaults: both Champions Reg M-C format IDs, ladder rating at least 1400, up to 4 search pages per format, 500 ladder downloads maximum, 0.8 seconds between replay downloads.
+This creates `data/datasets/review_queue.csv`, excluding preview rows. Review each decision using one of:
+- `strong`
+- `acceptable`
+- `risky`
+- `poor`
+- `situation_dependent`
 
-Example:
+Use the rationale column to explain the matchup, board state, likely alternatives and why the action was judged that way. Leave uncertain examples blank rather than guessing. The CSV is a human annotation workspace; the extractor never invents these labels.
+
+## Run from repository root (PowerShell)
+
+```powershell
+py -m unittest discover -s .\replay_pipeline -p "test_*.py" -v
+py -m py_compile (Get-ChildItem .\replay_pipeline\*.py | ForEach-Object FullName)
+py .\replay_pipeline\extract_decisions.py
+py .\replay_pipeline\validate_dataset.py
+py .\replay_pipeline\create_review_queue.py
+```
+
+The extractor replaces the dataset by default. Use `--append` only when intentionally adding to an existing dataset; duplicate IDs will be flagged by validation.
+
+Collection defaults: both Champions Reg M-C format IDs, ladder rating at least 1400, up to 4 search pages per format, 500 ladder downloads maximum, 0.8 seconds between replay downloads. Example:
 
 ```powershell
 py .\replay_pipeline\collect_replays.py --min-rating 1600 --max-pages 2 --max-replays 150
@@ -54,32 +57,12 @@ py .\replay_pipeline\collect_replays.py --min-rating 1600 --max-pages 2 --max-re
 Use `--skip-tournaments` or `--skip-ladder` to collect only one source.
 
 ## Tournament manifest
-Add one row per public replay to `replay_pipeline/tournament_manifest.csv`:
+Add one row per public replay to `replay_pipeline/tournament_manifest.csv`. Record replay ID, exact event name, event stage, event level, whether player identities were verified, source name and notes. Top-cut rows may receive higher source weights, but that is not proof every move was correct.
 
-| Column | Meaning |
-|---|---|
-| replay_id | Public replay ID or URL |
-| event_name | Exact event name |
-| event_stage | Swiss, Top 16, Top 8, semifinal, final, etc. |
-| event_level | official, community, or unknown |
-| players_verified | yes, no, or unknown; never infer pro status |
-| source_name | Where the replay came from |
-| notes | Optional provenance |
-
-Top-cut rows receive a higher initial sampling weight. That is not a claim that every recorded move was correct.
-
-## Outputs
-- `data/raw-replays/`: one replay JSON per file
-- `data/datasets/decisions.jsonl`: one example per acting side per turn
-
-Each example includes the start-of-turn state, observed actions, events during the turn, battle outcome if present, provenance, battle length, component weights, final sample weight, and an explicit `observed_action_not_expert_annotation` label.
-
-## Important limitations
-1. A replay records what someone did, not whether it was optimal.
-2. Hidden items, moves, spreads, and opponent intentions are not guessed.
-3. Switches, forced drags, and unusual protocol edge cases need additional review.
-4. The state snapshot is taken at turn start, preventing that turn's result from leaking into its input.
-5. The first version does not yet extract opponent probability distributions, move legality, or expert-quality labels.
-6. Split train/validation/test data by replay and preferably event/player to prevent turns from the same battle leaking across splits.
-
-Next step: create a human-reviewed annotation set (strong, acceptable, risky, poor, situation-dependent) and build format-aware evaluation. Do not blindly imitate every recorded move.
+## Known limitations
+1. Replays record what players did, not whether it was optimal.
+2. Hidden items, moves, spreads and intentions are never guessed.
+3. Protocol markers do not always identify the move that caused an effect; event-to-move causality is deliberately not inferred.
+4. A single turn's event sequence is shared by both side examples to preserve timing.
+5. The first review queue is manual. No automated strategic quality classifier is trained by this pipeline.
+6. Split train/validation/test data by replay and preferably event/player to prevent leakage between turns from the same battle.
