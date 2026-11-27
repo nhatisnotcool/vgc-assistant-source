@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse, copy, json, re
 from pathlib import Path
 
+from weights import ladder_sample_weight
+
 def lines_of(log):
     if isinstance(log, list):
         return [str(x).rstrip("\r\n") for x in log]
@@ -29,6 +31,14 @@ def condition(raw):
     return {"raw": raw, "current": cur, "maximum": maximum, "percent": pct,
             "status": parts[1] if len(parts) > 1 and parts[1] != "fnt" else None,
             "fainted": "fnt" in parts}
+
+def replay_sample_weight(meta):
+    if meta.get("source_type") == "high_rated_ladder":
+        return ladder_sample_weight(meta.get("rating"))
+    try:
+        return float(meta.get("weight") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
 
 class Extractor:
     def __init__(self, replay):
@@ -59,8 +69,6 @@ class Extractor:
         for mon in roster:
             if nick and mon.get("nickname") == nick:
                 return mon
-            # The |poke| roster entry has no nickname; merge its species record
-            # with the later active switch instead of creating a duplicate.
             if species and mon.get("species") == species and not mon.get("nickname"):
                 if nick:
                     mon["nickname"] = nick
@@ -108,7 +116,7 @@ class Extractor:
                 "outcome": {"winner": self.winner, "winning_side": winning_side,
                             "won": side == winning_side if winning_side else None,
                             "battle_ended": self.ended},
-                "source": self.meta, "sample_weight": float(self.meta.get("weight") or 1.0),
+                "source": self.meta, "sample_weight": replay_sample_weight(self.meta),
                 "label_quality": "observed_action_not_expert_annotation",
             })
         self.actions = {"p1": [], "p2": []}
@@ -149,7 +157,6 @@ class Extractor:
                 if prev: prev["active"] = False
                 self.active[pos] = mon
                 if self.turn == 0 and prev is None and cmd == "switch":
-                    # Initial active sends are team-preview lead choices, not turn-1 switches.
                     self.leads[side].append({"type": "lead_deployment", "position": pos,
                                              "pokemon": mon.get("species"), "nickname": nick})
                 elif self.turn:
@@ -242,7 +249,6 @@ class Extractor:
             elif cmd == "tie":
                 self.ended = True
         self.flush()
-        # Initial active Pokémon are a separate team-preview/lead decision.
         if self.preview_state is not None:
             for side in ("p1", "p2"):
                 if self.leads[side]:
@@ -253,11 +259,9 @@ class Extractor:
                         "events_during_turn": [],
                         "outcome": {"winner": self.winner, "winning_side": None,
                                     "won": None, "battle_ended": self.ended},
-                        "source": self.meta, "sample_weight": float(self.meta.get("weight") or 1.0),
+                        "source": self.meta, "sample_weight": replay_sample_weight(self.meta),
                         "label_quality": "observed_lead_not_expert_annotation",
                     })
-        # The winner is only known at the end of the replay. Backfill it onto
-        # every turn example after parsing so earlier turns receive outcome labels.
         winning_side = next((s for s, n in self.players.items()
                              if self.winner and n.lower() == self.winner.lower()), None)
         for row in self.rows:
