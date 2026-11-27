@@ -140,7 +140,7 @@ class Extractor:
                 mon["fainted"] = mon["condition"]["fainted"]
                 if prev: prev["active"] = False
                 self.active[pos] = mon
-                if self.turn in (0, 1) and prev is None and cmd == "switch":
+                if self.turn == 0 and prev is None and cmd == "switch":
                     # Initial active sends are team-preview lead choices, not turn-1 switches.
                     self.leads[side].append({"type": "lead_deployment", "position": pos,
                                              "pokemon": mon.get("species"), "nickname": nick})
