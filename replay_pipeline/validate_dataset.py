@@ -14,26 +14,47 @@ def main():
     problems = []
     with a.input.open("r", encoding="utf-8") as handle:
         for line_no, line in enumerate(handle, 1):
-            if not line.strip(): continue
-            try: row = json.loads(line)
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
             except json.JSONDecodeError as exc:
-                problems.append(f"line {line_no}: invalid JSON ({exc})"); continue
+                problems.append(f"line {line_no}: invalid JSON ({exc})")
+                continue
             counts["examples"] += 1
             counts["source:" + str((row.get("source") or {}).get("source_type", "unknown"))] += 1
             eid = row.get("example_id")
-            if eid in seen: problems.append(f"line {line_no}: duplicate example_id {eid}")
+            if eid in seen:
+                problems.append(f"line {line_no}: duplicate example_id {eid}")
             seen.add(eid)
-            if row.get("acting_side") not in ("p1", "p2"): problems.append(f"line {line_no}: invalid acting_side")
-            if not row.get("state") or not row.get("actions"): problems.append(f"line {line_no}: missing state/actions")
-            if row.get("label_quality") not in ("observed_action_not_expert_annotation", "observed_lead_not_expert_annotation"):
+            if row.get("acting_side") not in ("p1", "p2"):
+                problems.append(f"line {line_no}: invalid acting_side")
+            if not row.get("state") or not row.get("actions"):
+                problems.append(f"line {line_no}: missing state/actions")
+            if row.get("label_quality") not in (
+                "observed_action_not_expert_annotation",
+                "observed_lead_not_expert_annotation"
+            ):
                 problems.append(f"line {line_no}: unexpected label_quality")
+            if row.get("turn", 0) > 0:
+                for key in ("opponent_actions", "turn_timeline", "tactical_summary", "decision_review"):
+                    if key not in row:
+                        problems.append(f"line {line_no}: missing {key}")
+                if row.get("decision_review", {}).get("status") != "unreviewed":
+                    problems.append(f"line {line_no}: unexpected initial review status")
+                counts["tactical_events"] += len(row.get("events_during_turn") or [])
+                counts["opponent_response_actions"] += len(row.get("opponent_actions") or [])
+                counts["unreviewed_decisions"] += 1
             counts["actions"] += len(row.get("actions") or [])
-            if row.get("outcome", {}).get("won") is not None: counts["labelled_outcomes"] += 1
+            if row.get("outcome", {}).get("won") is not None:
+                counts["labelled_outcomes"] += 1
     print("Dataset summary")
-    for key, value in sorted(counts.items()): print(f"  {key}: {value}")
+    for key, value in sorted(counts.items()):
+        print(f"  {key}: {value}")
     if problems:
         print(f"\nProblems ({len(problems)}):")
-        for item in problems[:50]: print("  - " + item)
+        for item in problems[:50]:
+            print("  - " + item)
         return 1
     print("\nNo structural problems found.")
     return 0
