@@ -114,11 +114,13 @@ class Extractor:
             if len(parts) < 2:
                 continue
             cmd, a = parts[1], parts[2:]
-            if cmd == "turn":
+            if cmd == "teampreview":
+                self.preview_state = self.snapshot()
+            elif cmd == "turn":
                 self.flush()
                 try: self.turn = int(a[0])
                 except (IndexError, ValueError): self.turn += 1
-                if self.turn == 1:
+                if self.turn == 1 and self.preview_state is None:
                     self.preview_state = self.snapshot()
                 self.start_state = self.snapshot()
             elif cmd == "player" and len(a) >= 2:
@@ -138,7 +140,7 @@ class Extractor:
                 mon["fainted"] = mon["condition"]["fainted"]
                 if prev: prev["active"] = False
                 self.active[pos] = mon
-                if self.turn == 1 and prev is None and cmd == "switch":
+                if self.turn in (0, 1) and prev is None and cmd == "switch":
                     # Initial active sends are team-preview lead choices, not turn-1 switches.
                     self.leads[side].append({"type": "lead_deployment", "position": pos,
                                              "pokemon": mon.get("species"), "nickname": nick})
@@ -273,7 +275,8 @@ def main():
             try:
                 replay = json.loads(path.read_text(encoding="utf-8"))
                 fmt = str(replay.get("formatid") or replay.get("format") or "")
-                if args.format_contains and args.format_contains.lower() not in fmt.lower():
+                normalized_fmt = re.sub(r"[^a-z0-9]", "", fmt.lower())
+                if args.format_contains and args.format_contains.lower() not in normalized_fmt:
                     continue
                 rows = Extractor(replay).parse()
                 for row in rows:
