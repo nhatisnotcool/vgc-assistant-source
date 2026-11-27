@@ -1,0 +1,28 @@
+name: Replay pipeline checks
+
+on:
+  push:
+    branches:
+      - engine-upgrade-v1.2-dev
+    paths:
+      - "replay_pipeline/**"
+      - ".github/workflows/replay-pipeline-checks.yml"
+  pull_request:
+    paths:
+      - "replay_pipeline/**"
+      - ".github/workflows/replay-pipeline-checks.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile pipeline scripts
+        run: python -m py_compile replay_pipeline/collect_replays.py replay_pipeline/extract_decisions.py replay_pipeline/validate_dataset.py replay_pipeline/test_extractor.py
+      - name: Run extractor smoke tests
+        run: python -m unittest discover -s replay_pipeline -p "test_*.py" -v
