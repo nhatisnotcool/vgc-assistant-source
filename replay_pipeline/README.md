@@ -4,32 +4,45 @@ Offline data collection and decision extraction for the Showdown VGC Assistant. 
 
 ## Sources
 - **High-rated ladder:** public Showdown replays in Champions Reg M-C and its BO3 variant, filtered by replay rating.
-- **Tournament:** public replay IDs explicitly added to \`tournament_manifest.csv\`. Event stage and provenance are recorded, not guessed.
+- **Tournament:** public replay IDs explicitly added to `tournament_manifest.csv`. Event stage and provenance are recorded, not guessed.
+
+## Ladder rating policy
+
+The default minimum is **1400**, so 1700+ games are included automatically. Initial sample weights prioritize higher-rated games:
+
+| Ladder rating | Sample weight |
+|---|---:|
+| 1400–1599 | 1.0× |
+| 1600–1799 | 1.5× |
+| 1800–1999 | 2.0× |
+| 2000+ | 3.0× |
+
+These are sampling priorities, not claims that every move in a higher-rated replay is correct. The extractor recalculates ladder weights from each replay's recorded rating, so existing downloaded JSON files receive the current policy without being downloaded again.
 
 ## Requirements
 Python 3.10+; standard library only.
 
 Run from repository root in PowerShell:
 
-\`\`\`powershell
+```powershell
 py .\replay_pipeline\collect_replays.py
 py .\replay_pipeline\extract_decisions.py
 py .\replay_pipeline\validate_dataset.py
 py -m unittest discover -s .\replay_pipeline -p "test_*.py"
-\`\`\`
+```
 
 Defaults: both Champions Reg M-C format IDs, ladder rating at least 1400, up to 4 search pages per format, 500 ladder downloads maximum, 0.8 seconds between replay downloads.
 
 Example:
 
-\`\`\`powershell
+```powershell
 py .\replay_pipeline\collect_replays.py --min-rating 1600 --max-pages 2 --max-replays 150
-\`\`\`
+```
 
-Use \`--skip-tournaments\` or \`--skip-ladder\` to collect only one source.
+Use `--skip-tournaments` or `--skip-ladder` to collect only one source.
 
 ## Tournament manifest
-Add one row per public replay to \`replay_pipeline/tournament_manifest.csv\`:
+Add one row per public replay to `replay_pipeline/tournament_manifest.csv`:
 
 | Column | Meaning |
 |---|---|
@@ -44,17 +57,17 @@ Add one row per public replay to \`replay_pipeline/tournament_manifest.csv\`:
 Top-cut rows receive a higher initial sampling weight. That is not a claim that every recorded move was correct.
 
 ## Outputs
-- \`data/raw-replays/\`: one replay JSON per file
-- \`data/datasets/decisions.jsonl\`: one example per acting side per turn
+- `data/raw-replays/`: one replay JSON per file
+- `data/datasets/decisions.jsonl`: one example per acting side per turn
 
-Each example includes the start-of-turn state, observed actions, events during the turn, battle outcome if present, provenance, sample weight, and an explicit \`observed_action_not_expert_annotation\` label.
+Each example includes the start-of-turn state, observed actions, events during the turn, battle outcome if present, provenance, sample weight, and an explicit `observed_action_not_expert_annotation` label.
 
 ## Important limitations
 1. A replay records what someone did, not whether it was optimal.
 2. Hidden items, moves, spreads, and opponent intentions are not guessed.
 3. Switches, forced drags, and unusual protocol edge cases need additional review.
 4. The state snapshot is taken at turn start, preventing that turn's result from leaking into its input.
-5. The first version does not yet extract team-preview choices, opponent probability distributions, move legality, or expert-quality labels.
+5. The first version does not yet extract opponent probability distributions, move legality, or expert-quality labels.
 6. Split train/validation/test data by replay and preferably event/player to prevent turns from the same battle leaking across splits.
 
 Next step: create a human-reviewed annotation set (strong, acceptable, risky, poor, situation-dependent) and build format-aware evaluation. Do not blindly imitate every recorded move.
