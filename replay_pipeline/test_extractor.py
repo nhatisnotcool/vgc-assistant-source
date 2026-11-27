@@ -9,12 +9,9 @@ class ExtractorSmokeTests(unittest.TestCase):
             "id": "synthetic-regmc-12345",
             "format": "Gen 9 Champions VGC 2026 Reg M-C",
             "log": [
-                "|player|p1|Alpha",
-                "|player|p2|Beta",
-                "|poke|p1|Pikachu",
-                "|poke|p1|Garchomp",
-                "|poke|p2|Pelipper",
-                "|poke|p2|Sneasler",
+                "|player|p1|Alpha", "|player|p2|Beta",
+                "|poke|p1|Pikachu", "|poke|p1|Garchomp",
+                "|poke|p2|Pelipper", "|poke|p2|Sneasler",
                 "|teampreview|",
                 "|switch|p1a: Pikachu|Pikachu, L50|100/100",
                 "|switch|p1b: Garchomp|Garchomp, L50|100/100",
@@ -24,9 +21,13 @@ class ExtractorSmokeTests(unittest.TestCase):
                 "|move|p1a: Pikachu|Thunderbolt|p2a: Pelipper",
                 "|-damage|p2a: Pelipper|60/100",
                 "|move|p2a: Pelipper|Hurricane|p1a: Pikachu",
+                "|-status|p1a: Pikachu|par",
                 "|-damage|p1a: Pikachu|70/100",
+                "|-boost|p1b: Garchomp|atk|1",
+                "|-sidestart|p1: Alpha|move: Reflect",
                 "|turn|2",
                 "|move|p1a: Pikachu|Protect",
+                "|faint|p2a: Pelipper",
                 "|win|Alpha",
             ],
             "_collection": {"source_type": "test", "weight": 1.0},
@@ -57,6 +58,27 @@ class ExtractorSmokeTests(unittest.TestCase):
         turn_one = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p1")
         self.assertEqual(turn_one["outcome"]["winner"], "Alpha")
         self.assertTrue(turn_one["outcome"]["won"])
+
+    def test_opponent_actions_and_timeline_are_preserved(self):
+        rows = Extractor(self.replay).parse()
+        p1 = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p1")
+        self.assertEqual(p1["opponent_actions"][0]["move"], "Hurricane")
+        self.assertEqual([x["sequence"] for x in p1["turn_timeline"]],
+                         sorted(x["sequence"] for x in p1["turn_timeline"]))
+        self.assertTrue(any(x["record_type"] == "action" and x["side"] == "p2"
+                            for x in p1["turn_timeline"]))
+
+    def test_tactical_summary_records_observations_without_quality_claims(self):
+        rows = Extractor(self.replay).parse()
+        p1 = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p1")
+        summary = p1["tactical_summary"]
+        self.assertTrue(summary["hp_changes"])
+        self.assertTrue(summary["status_changes"])
+        self.assertTrue(summary["stat_changes"])
+        self.assertTrue(summary["field_changes"])
+        self.assertEqual(p1["decision_review"]["status"], "unreviewed")
+        self.assertIsNone(p1["decision_review"]["quality"])
+        self.assertEqual(p1["label_quality"], "observed_action_not_expert_annotation")
 
 if __name__ == "__main__":
     unittest.main()
