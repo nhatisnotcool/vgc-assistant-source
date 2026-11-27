@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown VGC Assistant
 // @namespace    local.sdai
-// @version      1.1.2
+// @version      1.2.0-dev
 // @description  Private Champions VGC assistant: team analysis, speed uncertainty, move-by-move tactics, switching and damage calculations.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.pokemonshowdown.com/*
@@ -2286,7 +2286,34 @@
         if (move.category !== 'Status') continue;
         const prioInfo = movePriorityInfo(move, Object.assign({}, a.rawMon, { ability: a.built.ability }), b);
 
-        if (PROTECT_MOVES.has(moveId) && moveId !== 'endure') {
+        const sideConditions = b.sides[b.me].conditions || {};
+        const incomingMoveCategories = incoming.flatMap((foe) => foe.entries.map((entry) => {
+          try { return new C.Move(gen, entry.move).category; } catch (e) { return ''; }
+        }));
+        const physicalIncoming = incomingMoveCategories.filter((category) => category === 'Physical').length;
+        const specialIncoming = incomingMoveCategories.filter((category) => category === 'Special').length;
+
+        if (moveId === 'auroraveil' && !sideConditions.auroraveil &&
+            (weatherId === 'snow' || weatherId === 'hail')) {
+          const teamThreatened = builtAllies.some((ally) => maxThreatOnAlly[ally.pos] && maxThreatOnAlly[ally.pos].koRisk);
+          tactics.push({
+            move: move.name, target: 'your side',
+            tacticalScore: teamThreatened ? 91 : 82, priority: prioInfo.prio, speedTag: 'Screen',
+            reason: 'Snow enables Aurora Veil: reduces physical and special damage to your whole side for several turns. Especially valuable before taking multiple attacks.',
+          });
+        } else if (moveId === 'reflect' && !sideConditions.reflect) {
+          const score = physicalIncoming ? (physicalIncoming >= 2 ? 86 : 77) : 55;
+          tactics.push({
+            move: move.name, target: 'your side', tacticalScore: score, priority: prioInfo.prio, speedTag: 'Screen',
+            reason: physicalIncoming ? 'Reduces physical damage to your side; current opponent move pool includes physical attacks.' : 'Sets physical protection for upcoming turns; little physical pressure is currently identified.',
+          });
+        } else if (moveId === 'lightscreen' && !sideConditions.lightscreen) {
+          const score = specialIncoming ? (specialIncoming >= 2 ? 86 : 77) : 55;
+          tactics.push({
+            move: move.name, target: 'your side', tacticalScore: score, priority: prioInfo.prio, speedTag: 'Screen',
+            reason: specialIncoming ? 'Reduces special damage to your side; current opponent move pool includes special attacks.' : 'Sets special protection for upcoming turns; little special pressure is currently identified.',
+          });
+        } else if (PROTECT_MOVES.has(moveId) && moveId !== 'endure') {
           const consecFail = a.rawMon.protectedLastTurn;
           const score = consecFail ? 12 : allyThreat.fasterKO ? 99 : allyThreat.koRisk ? 94 : 42;
           tactics.push({
@@ -2356,19 +2383,69 @@
     const actions = groups.flatMap((g) => g.entries.map((e) => Object.assign({ attacker: g.name, score: e.damageScore }, e)))
       .sort((a, b) => b.score - a.score || b.high - a.high);
 
-    const recommendations = groups.map((group) => {
+    const optionsByGroup = groups.map((group) => {
       const options = group.entries.map((e) => Object.assign({ attacker: group.name }, e))
         .concat(group.tactics.map((t) => Object.assign({ attacker: group.name, low: null, high: null, ko: '' }, t)));
       options.sort((a, b) => (b.tacticalScore || 0) - (a.tacticalScore || 0) || (b.damageScore || 0) - (a.damageScore || 0));
+      return options;
+    });
+
+    // Choose the two actions as a pair instead of blindly combining independent best moves.
+    // The pair bonus rewards useful support + pressure and coordinated focus-fire KOs.
+    let chosenPair = null;
+    let chosenPairScore = -Infinity;
+    if (optionsByGroup.length >= 2) {
+      for (const first of optionsByGroup[0]) {
+        for (const second of optionsByGroup[1]) {
+          let pairScore = (first.tacticalScore || 0) + (second.tacticalScore || 0);
+          const firstId = toId(first.move);
+          const secondId = toId(second.move);
+          const firstSupport = ['auroraveil', 'reflect', 'lightscreen', 'helpinghand', 'followme', 'ragepowder'].includes(firstId);
+          const secondSupport = ['auroraveil', 'reflect', 'lightscreen', 'helpinghand', 'followme', 'ragepowder'].includes(secondId);
+          const firstAttack = first.low != null && !first.blocked;
+          const secondAttack = second.low != null && !second.blocked;
+
+          if (firstSupport && secondAttack) pairScore += firstId === 'helpinghand' ? 16 : 13;
+          if (secondSupport && firstAttack) pairScore += secondId === 'helpinghand' ? 16 : 13;
+
+          // If both attacks hit the same target, reward combinations that reach a KO threshold.
+          if (firstAttack && secondAttack && first.target && first.target === second.target) {
+            const target = builtFoes.find((foe) => toId(foe.opp.name) === toId(first.target));
+            if (target) {
+              const remainingPct = target.rawMon.cur != null && target.rawMon.max
+                ? (target.rawMon.cur / target.rawMon.max) * 100
+                : target.rawMon.hp;
+              const combinedHigh = (first.high || 0) + (second.high || 0);
+              if (combinedHigh >= remainingPct) pairScore += 15;
+              else pairScore += 4;
+            }
+          }
+
+          // Avoid recommending two setup/support actions when the board needs immediate pressure.
+          if (!firstAttack && !secondAttack && !firstSupport && !secondSupport) pairScore -= 8;
+          if (pairScore > chosenPairScore) {
+            chosenPairScore = pairScore;
+            chosenPair = [first, second];
+          }
+        }
+      }
+    }
+
+    const recommendations = groups.map((group, index) => {
+      const options = optionsByGroup[index] || [];
+      const best = chosenPair && chosenPair[index] ? chosenPair[index] : (options[0] || null);
+      const alt = options.find((option) => best && (
+        toId(option.move) !== toId(best.move) || toId(option.target || '') !== toId(best.target || '')
+      )) || null;
       return {
         attacker: group.name,
-        best: options[0] || null,
-        alt: options.find((o, idx) => idx > 0 && (!options[0] || toId(o.move) !== toId(options[0].move))) || null,
+        best,
+        alt,
         threat: group.threat,
       };
-    }).filter((r) => r.best);
+    }).filter((recommendation) => recommendation.best);
 
-    // Build combined pair turn summary in Doubles
+    // Build the combined pair summary from the jointly selected actions.
     let turnPlan = '';
     if (recommendations.length >= 2) {
       const r1 = recommendations[0].best;
