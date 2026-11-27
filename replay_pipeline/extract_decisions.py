@@ -55,10 +55,18 @@ class Extractor:
     def find_mon(self, side, ident, details=None):
         _, _, nick = ident_parts(ident)
         roster = self.teams.setdefault(side, [])
+        species = (details or "").split(",", 1)[0].strip() or nick or "Unknown"
         for mon in roster:
             if nick and mon.get("nickname") == nick:
                 return mon
-        species = (details or "").split(",", 1)[0].strip() or nick or "Unknown"
+            # The |poke| roster entry has no nickname; merge its species record
+            # with the later active switch instead of creating a duplicate.
+            if species and mon.get("species") == species and not mon.get("nickname"):
+                if nick:
+                    mon["nickname"] = nick
+                if details:
+                    mon["details"] = details
+                return mon
         mon = {"species": species, "nickname": nick, "details": details,
                "condition": None, "status": None, "item": None, "ability": None,
                "moves_seen": [], "boosts": {}, "fainted": False, "active": False,
