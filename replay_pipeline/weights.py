@@ -1,11 +1,7 @@
 """Shared sample-weight policy for replay sources."""
 
 def ladder_sample_weight(rating):
-    """Return an initial sampling weight for a public ladder replay.
-
-    These weights prioritize stronger-rated games; they do not assert that
-    every action in a higher-rated replay is correct.
-    """
+    """Prioritize stronger-rated games without treating actions as expert labels."""
     try:
         value = float(rating)
     except (TypeError, ValueError):
@@ -16,4 +12,20 @@ def ladder_sample_weight(rating):
         return 2.0
     if value >= 1600:
         return 1.5
+    return 1.0
+
+def duration_sample_weight(turns):
+    """Softly downweight very short games; never reward length without limit.
+
+    Short games can still contain valuable tactics, so the penalty is modest.
+    Seven or more turns receive neutral duration weight.
+    """
+    try:
+        count = int(turns)
+    except (TypeError, ValueError):
+        return 1.0
+    if count < 4:
+        return 0.65
+    if count < 7:
+        return 0.85
     return 1.0
