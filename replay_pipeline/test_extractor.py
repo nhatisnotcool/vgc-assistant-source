@@ -101,6 +101,9 @@ class ExtractorSmokeTests(unittest.TestCase):
         self.assertEqual(replacement["incoming_species"], "Raichu")
         self.assertTrue(any(e.get("kind") == "faint" and e.get("species") == "Kommo-o"
                             for e in turn_one["turn_timeline"]))
+        self.assertEqual(len(turn_one["tactical_summary"]["switches"]), 1)
+        self.assertEqual(turn_one["tactical_summary"]["switches"][0]["kind"],
+                         "replacement_entry")
 
     def test_voluntary_switch_from_active_pokemon_remains_an_action(self):
         replay = {
