@@ -20,6 +20,16 @@ Each side-turn example contains:
 
 **Important:** Tactical events are chronological evidence, not automatically attributed to a specific move. Opponent actions are recorded as observed in the same turn; the pipeline does not claim that every later action was caused by the preceding move. Winner/outcome is not used as a decision-quality label.
 
+## Switch and replacement semantics
+
+The extractor distinguishes player-selected voluntary switches from protocol replacement events:
+- A `switch` into a slot occupied by an active Pokémon is recorded as a voluntary switch action.
+- A `switch` into a slot just vacated by a faint is recorded as a `replacement_entry` event, linked to the fainted Pokémon when the protocol provides that context.
+- A `drag` is recorded as a forced replacement event, not as a player-selected switch action.
+- An entry into an already-empty slot without a known faint is marked `unknown_empty_slot`; the extractor does not invent an outgoing Pokémon.
+
+Replacement entries remain in the chronological timeline but are excluded from the side's selected-action list. Regression tests cover both faint replacements and genuine voluntary switches.
+
 ## Human decision review
 
 The full dataset remains intact. To avoid reviewing every extracted decision, first create a smaller, diverse sample (40 by default):
