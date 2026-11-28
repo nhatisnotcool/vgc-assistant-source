@@ -27,6 +27,8 @@ def main():
             if row.get("turn", 0) == 0:
                 continue
             meta = row.get("source") or {}
+            review = row.get("decision_review") or {}
+            quality = review.get("quality") if review.get("status") == "reviewed" else ""
             writer.writerow({
                 "example_id": row.get("example_id"),
                 "replay_id": row.get("replay_id"),
@@ -38,14 +40,14 @@ def main():
                 "opponent_actions_json": json.dumps(row.get("opponent_actions", []), ensure_ascii=False),
                 "tactical_summary_json": json.dumps(row.get("tactical_summary", {}), ensure_ascii=False),
                 "won": row.get("outcome", {}).get("won"),
-                "review_quality": "",
-                "review_confidence": "",
-                "review_rationale": "",
+                "review_quality": quality or "",
+                "review_confidence": review.get("confidence") or "",
+                "review_rationale": review.get("rationale") or "",
                 "allowed_quality_values": QUALITY_CHOICES,
             })
             count += 1
     print(f"Created {count} review rows: {args.output.resolve()}")
-    print("Fill review_quality with strong, acceptable, risky, poor, or situation_dependent.")
+    print("Existing human annotations are preserved in the exported columns.")
     print("Do not infer quality from the battle winner alone.")
     return 0
 
