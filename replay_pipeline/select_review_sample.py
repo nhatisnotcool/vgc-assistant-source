@@ -90,7 +90,7 @@ def main():
     sample = select_sample(rows, args.size, reviewed_ids)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as handle:
-        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\\n")
+        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     print(f"Selected {len(sample)} decisions from {len(rows)} dataset examples.")
     print(f"Excluded {len(reviewed_ids)} previously reviewed decisions.")
     print(f"Unique replays represented: {len({str(r.get('replay_id')) for r in sample})}")
