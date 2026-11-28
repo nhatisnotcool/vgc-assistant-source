@@ -38,17 +38,18 @@ def information_score(row):
     if row.get("state"): score += 1
     return score
 
-def select_sample(rows, sample_size=40):
-    """Round-robin ranked decisions across replays to avoid one battle dominating."""
+def select_sample(rows, sample_size=40, reviewed_ids=None):
+    """Round-robin ranked decisions across replays, excluding previously reviewed IDs."""
+    reviewed_ids = {str(value) for value in (reviewed_ids or set())}
     groups = defaultdict(list)
     for row in rows:
         if row.get("turn", 0) <= 0 or not row.get("actions"):
             continue
+        example_id = str(row.get("example_id", ""))
         review = row.get("decision_review") or {}
-        # Keep already-reviewed examples out of the new review workload.
-        if review.get("status") == "reviewed" and review.get("quality"):
+        if example_id in reviewed_ids or review.get("status") == "reviewed":
             continue
-        groups[str(row.get("replay_id", row.get("example_id", "")))].append(row)
+        groups[str(row.get("replay_id", example_id))].append(row)
     for replay_rows in groups.values():
         replay_rows.sort(key=lambda r: (-information_score(r), str(r.get("example_id", ""))))
     selected = []
@@ -65,19 +66,33 @@ def select_sample(rows, sample_size=40):
         depth += 1
     return selected
 
+def load_reviewed_ids(path):
+    """Read IDs with a saved quality label from the review UI annotation file."""
+    if not path.exists():
+        return set()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    annotations = data.get("annotations", data)
+    if not isinstance(annotations, dict):
+        raise ValueError("Annotation file must contain an annotations object")
+    return {str(example_id) for example_id, item in annotations.items()
+            if isinstance(item, dict) and item.get("quality")}
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=Path("data/datasets/decisions.jsonl"))
     parser.add_argument("--output", type=Path, default=Path("data/datasets/review_sample.jsonl"))
+    parser.add_argument("--annotations", type=Path, default=Path("data/datasets/review_annotations.json"))
     parser.add_argument("--size", type=int, default=40)
     args = parser.parse_args()
     if args.size < 1: parser.error("--size must be at least 1")
     rows = [json.loads(line) for line in args.input.read_text(encoding="utf-8").splitlines() if line.strip()]
-    sample = select_sample(rows, args.size)
+    reviewed_ids = load_reviewed_ids(args.annotations)
+    sample = select_sample(rows, args.size, reviewed_ids)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as handle:
-        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\\n")
     print(f"Selected {len(sample)} decisions from {len(rows)} dataset examples.")
+    print(f"Excluded {len(reviewed_ids)} previously reviewed decisions.")
     print(f"Unique replays represented: {len({str(r.get('replay_id')) for r in sample})}")
     print(f"Review sample: {args.output.resolve()}")
     print("Selection prioritizes tactical information and replay diversity; it does not label move quality.")
