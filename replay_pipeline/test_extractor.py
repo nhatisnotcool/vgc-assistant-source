@@ -68,6 +68,65 @@ class ExtractorSmokeTests(unittest.TestCase):
         self.assertTrue(any(x["record_type"] == "action" and x["side"] == "p2"
                             for x in p1["turn_timeline"]))
 
+    def test_faint_replacement_is_not_recorded_as_a_voluntary_switch(self):
+        replay = {
+            "id": "synthetic-faint-replacement",
+            "format": "Gen 9 Champions VGC 2026 Reg M-C",
+            "log": [
+                "|player|p1|Alpha", "|player|p2|Beta",
+                "|switch|p2a: Kommo-o|Kommo-o, L50|100/100",
+                "|switch|p2b: Volcarona|Volcarona, L50|100/100",
+                "|switch|p1a: Primarina|Primarina, L50|100/100",
+                "|turn|1",
+                "|move|p2a: Kommo-o|Clangorous Soul",
+                "|-damage|p2a: Kommo-o|67/100",
+                "|move|p1a: Primarina|Moonblast|p2a: Kommo-o",
+                "|-damage|p2a: Kommo-o|0 fnt",
+                "|faint|p2a: Kommo-o",
+                "|switch|p2a: Raichu|Raichu, L50|100/100",
+                "|turn|2",
+                "|move|p2a: Raichu|Thunderbolt|p1a: Primarina",
+                "|win|Beta",
+            ],
+            "_collection": {"source_type": "test", "weight": 1.0},
+        }
+        rows = Extractor(replay).parse()
+        turn_one = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p2")
+        self.assertEqual([a["type"] for a in turn_one["actions"]], ["move"])
+        self.assertEqual(turn_one["actions"][0]["move"], "Clangorous Soul")
+        replacement = next(e for e in turn_one["turn_timeline"]
+                           if e.get("kind") == "replacement_entry")
+        self.assertEqual(replacement["reason"], "faint")
+        self.assertEqual(replacement["outgoing_species"], "Kommo-o")
+        self.assertEqual(replacement["incoming_species"], "Raichu")
+        self.assertTrue(any(e.get("kind") == "faint" and e.get("species") == "Kommo-o"
+                            for e in turn_one["turn_timeline"]))
+
+    def test_voluntary_switch_from_active_pokemon_remains_an_action(self):
+        replay = {
+            "id": "synthetic-voluntary-switch",
+            "format": "Gen 9 Champions VGC 2026 Reg M-C",
+            "log": [
+                "|player|p1|Alpha", "|player|p2|Beta",
+                "|switch|p1a: Pikachu|Pikachu, L50|100/100",
+                "|switch|p1b: Garchomp|Garchomp, L50|100/100",
+                "|switch|p2a: Pelipper|Pelipper, L50|100/100",
+                "|turn|1",
+                "|switch|p1a: Garchomp|Garchomp, L50|100/100",
+                "|move|p2a: Pelipper|Hurricane|p1b: Garchomp",
+                "|turn|2",
+                "|move|p1a: Garchomp|Earthquake",
+                "|win|Alpha",
+            ],
+            "_collection": {"source_type": "test", "weight": 1.0},
+        }
+        rows = Extractor(replay).parse()
+        turn_one = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p1")
+        self.assertEqual(len(turn_one["actions"]), 1)
+        self.assertEqual(turn_one["actions"][0]["type"], "switch")
+        self.assertEqual(turn_one["actions"][0]["from_species"], "Pikachu")
+        self.assertEqual(turn_one["actions"][0]["to_species"], "Garchomp")
+
     def test_tactical_summary_records_observations_without_quality_claims(self):
         rows = Extractor(self.replay).parse()
         p1 = next(r for r in rows if r["turn"] == 1 and r["acting_side"] == "p1")
