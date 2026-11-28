@@ -42,6 +42,9 @@ class Extractor:
         self.players = {}
         self.teams = {"p1": [], "p2": []}
         self.active = {}
+        # A faint vacates its active slot. The next switch into that empty slot
+        # is a replacement, not a second player-selected action.
+        self.pending_replacements = {}
         self.weather = None
         self.terrain = None
         self.pseudo_weather = {}
@@ -200,6 +203,7 @@ class Extractor:
                 if not side:
                     continue
                 prev = self.active.get(pos)
+                pending = self.pending_replacements.pop(pos, None)
                 mon = self.find_mon(side, a[0], a[1])
                 mon["condition"] = condition(a[2])
                 mon["status"] = mon["condition"]["status"]
@@ -211,13 +215,30 @@ class Extractor:
                 if self.turn == 0 and prev is None and cmd == "switch":
                     self.leads[side].append({"type": "lead_deployment", "position": pos,
                                              "pokemon": mon.get("species"), "nickname": nick})
+                    self.event("lead_deployment", side=side, position=pos,
+                               species=mon.get("species"))
                 elif self.turn:
-                    self.add(side, {"type": "switch", "position": pos,
-                                    "from_species": prev.get("species") if prev else None,
-                                    "to_species": mon.get("species"), "nickname": nick,
-                                    "forced": cmd == "drag", "protocol_event": cmd})
-                self.event("switch", side=side, position=pos, species=mon.get("species"),
-                           forced=cmd == "drag")
+                    # Only a switch replacing a still-active Pokémon is a
+                    # voluntary switch action. Faint replacements and protocol
+                    # drags are consequences/events, not selected actions.
+                    is_replacement = cmd == "drag" or prev is None
+                    if is_replacement:
+                        reason = "drag" if cmd == "drag" else (
+                            "faint" if pending else "unknown_empty_slot")
+                        outgoing = (pending or {}).get("species") or (
+                            prev.get("species") if prev else None)
+                        self.event("replacement_entry", side=side, position=pos,
+                                   outgoing_species=outgoing,
+                                   incoming_species=mon.get("species"),
+                                   reason=reason, forced=cmd == "drag")
+                    else:
+                        self.add(side, {"type": "switch", "position": pos,
+                                        "from_species": prev.get("species"),
+                                        "to_species": mon.get("species"), "nickname": nick,
+                                        "forced": False, "protocol_event": cmd})
+                        self.event("switch", side=side, position=pos,
+                                   from_species=prev.get("species"),
+                                   species=mon.get("species"), forced=False)
             elif cmd == "move" and len(a) >= 2:
                 side, pos, nick = ident_parts(a[0])
                 if not side:
@@ -359,6 +380,10 @@ class Extractor:
                     mon["active"] = False
                     if pos:
                         self.active.pop(pos, None)
+                        self.pending_replacements[pos] = {
+                            "side": side, "species": mon.get("species"),
+                            "nickname": mon.get("nickname")
+                        }
                     self.event("faint", side=side, position=pos, species=mon.get("species"))
             elif cmd in ("-miss", "-immune", "-fail", "-supereffective", "-resisted",
                          "-crit", "-activate", "-start", "-end", "-singleturn",
