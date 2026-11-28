@@ -1,5 +1,8 @@
+import json
+import tempfile
 import unittest
-from select_review_sample import information_score, select_sample
+from pathlib import Path
+from select_review_sample import information_score, load_reviewed_ids, select_sample
 
 class ReviewSampleTests(unittest.TestCase):
     def row(self, replay, turn, actions=None, score_context=None, status="unreviewed"):
@@ -19,6 +22,17 @@ class ReviewSampleTests(unittest.TestCase):
     def test_excludes_already_reviewed_decisions(self):
         rows=[self.row("a",1,status="reviewed"),self.row("b",1)]
         sample=select_sample(rows,10)
+        self.assertEqual([r["replay_id"] for r in sample],["b"])
+
+    def test_excludes_ids_from_review_ui_annotations(self):
+        rows=[self.row("a",1),self.row("b",1)]
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"annotations.json"
+            path.write_text(json.dumps({"version":1,"annotations":{
+                "a:1:p1":{"quality":"strong","confidence":"high"}
+            }}),encoding="utf-8")
+            reviewed=load_reviewed_ids(path)
+        sample=select_sample(rows,10,reviewed)
         self.assertEqual([r["replay_id"] for r in sample],["b"])
 
     def test_deterministic_order(self):
