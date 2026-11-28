@@ -2,6 +2,7 @@
 """Serve a private, local browser UI for reviewing extracted VGC decisions."""
 from __future__ import annotations
 import argparse, json, webbrowser
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -99,9 +100,10 @@ def main():
     ann_path.parent.mkdir(parents=True, exist_ok=True)
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/":
+            path = urlsplit(self.path).path
+            if path == "/":
                 body = page.encode("utf-8"); ctype = "text/html; charset=utf-8"
-            elif self.path == "/api/annotations":
+            elif path == "/api/annotations":
                 body = (ann_path.read_text(encoding="utf-8") if ann_path.exists() else "{}").encode("utf-8")
                 ctype = "application/json; charset=utf-8"
             else:
@@ -109,7 +111,7 @@ def main():
             self.send_response(200); self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_POST(self):
-            if self.path != "/api/annotations":
+            if urlsplit(self.path).path != "/api/annotations":
                 self.send_error(404); return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
