@@ -128,6 +128,7 @@ class Extractor:
             "field_changes": {"weather_change", "terrain_change", "field_effect", "side_condition"},
             "reveals": {"item_reveal", "ability_reveal"},
             "mechanics": {"tera", "mega"},
+            "switches": {"switch", "replacement_entry", "lead_deployment"},
             "battle_markers": {"battle_marker"},
         }
         return {name: [e for e in self.events if e["kind"] in kinds]
@@ -407,7 +408,8 @@ class Extractor:
                         "turn_timeline": [], "events_during_turn": [],
                         "tactical_summary": {k: [] for k in (
                             "hp_changes", "faints", "status_changes", "stat_changes",
-                            "field_changes", "reveals", "mechanics", "battle_markers")},
+                            "field_changes", "reveals", "mechanics", "switches",
+                            "battle_markers")},
                         "outcome": {"winner": self.winner, "winning_side": None,
                                     "won": None, "battle_ended": self.ended},
                         "source": self.meta, "battle_turns": self.battle_turns,
