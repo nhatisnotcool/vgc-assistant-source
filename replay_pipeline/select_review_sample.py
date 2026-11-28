@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Select a small, diverse, high-information human-review sample from decisions.jsonl."""
 from __future__ import annotations
-import argparse, json, re
+import argparse, json
 from collections import defaultdict
 from pathlib import Path
 
@@ -76,7 +76,7 @@ def main():
     sample = select_sample(rows, args.size)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as handle:
-        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\\n")
+        for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     print(f"Selected {len(sample)} decisions from {len(rows)} dataset examples.")
     print(f"Unique replays represented: {len({str(r.get('replay_id')) for r in sample})}")
     print(f"Review sample: {args.output.resolve()}")
