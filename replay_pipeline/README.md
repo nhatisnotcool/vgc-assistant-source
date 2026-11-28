@@ -22,6 +22,15 @@ Each side-turn example contains:
 
 ## Human decision review
 
+The full dataset remains intact. To avoid reviewing every extracted decision, first create a smaller, diverse sample (40 by default):
+
+```powershell
+py .\\replay_pipeline\\select_review_sample.py --size 40
+py .\\replay_pipeline\\review_app.py --input .\\data\\datasets\\review_sample.jsonl
+```
+
+The sampler prioritizes tactical information and spreads selections across replays. This is a review-priority heuristic only; it does not claim that a selected action was good or bad. Already-reviewed decisions are excluded. The dashboard still saves annotations to `data\\datasets\\review_annotations.json`.
+
 Start the local browser review dashboard from the repository root:
 
 \`\`\`powershell
