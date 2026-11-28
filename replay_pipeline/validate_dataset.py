@@ -5,6 +5,9 @@ import argparse, json
 from collections import Counter
 from pathlib import Path
 
+REVIEW_QUALITIES = {"strong", "acceptable", "risky", "poor", "situation_dependent"}
+REVIEW_CONFIDENCE = {"high", "medium", "low"}
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input", type=Path, default=Path("data/datasets/decisions.jsonl"))
@@ -40,11 +43,22 @@ def main():
                 for key in ("opponent_actions", "turn_timeline", "tactical_summary", "decision_review"):
                     if key not in row:
                         problems.append(f"line {line_no}: missing {key}")
-                if row.get("decision_review", {}).get("status") != "unreviewed":
-                    problems.append(f"line {line_no}: unexpected initial review status")
+                review = row.get("decision_review") or {}
+                status = review.get("status")
+                if status == "unreviewed":
+                    counts["unreviewed_decisions"] += 1
+                    if review.get("quality") is not None:
+                        problems.append(f"line {line_no}: unreviewed decision has a quality label")
+                elif status == "reviewed":
+                    counts["reviewed_decisions"] += 1
+                    if review.get("quality") not in REVIEW_QUALITIES:
+                        problems.append(f"line {line_no}: reviewed decision has invalid quality")
+                    if review.get("confidence") not in (None, *REVIEW_CONFIDENCE):
+                        problems.append(f"line {line_no}: invalid review confidence")
+                else:
+                    problems.append(f"line {line_no}: invalid decision review status")
                 counts["tactical_events"] += len(row.get("events_during_turn") or [])
                 counts["opponent_response_actions"] += len(row.get("opponent_actions") or [])
-                counts["unreviewed_decisions"] += 1
             counts["actions"] += len(row.get("actions") or [])
             if row.get("outcome", {}).get("won") is not None:
                 counts["labelled_outcomes"] += 1
