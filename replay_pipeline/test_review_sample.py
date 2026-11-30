@@ -35,6 +35,15 @@ class ReviewSampleTests(unittest.TestCase):
         sample=select_sample(rows,10,reviewed)
         self.assertEqual([r["replay_id"] for r in sample],["b"])
 
+    def test_excludes_unsure_flags_from_future_samples(self):
+        rows=[self.row("a",1),self.row("b",1)]
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"annotations.json"
+            path.write_text(json.dumps({"annotations":{"a:1:p1":{"needs_analysis":True,"confidence":"low"}}}),encoding="utf-8")
+            handled=load_reviewed_ids(path)
+        sample=select_sample(rows,10,handled)
+        self.assertEqual([r["replay_id"] for r in sample],["b"])
+
     def test_deterministic_order(self):
         rows=[self.row("b",1),self.row("a",1),self.row("c",1)]
         self.assertEqual([r["example_id"] for r in select_sample(rows,3)],
