@@ -67,7 +67,7 @@ def select_sample(rows, sample_size=40, reviewed_ids=None):
     return selected
 
 def load_reviewed_ids(path):
-    """Read IDs with a saved quality label from the review UI annotation file."""
+    """Read IDs already handled by a quality label or an unsure flag."""
     if not path.exists():
         return set()
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -75,7 +75,7 @@ def load_reviewed_ids(path):
     if not isinstance(annotations, dict):
         raise ValueError("Annotation file must contain an annotations object")
     return {str(example_id) for example_id, item in annotations.items()
-            if isinstance(item, dict) and item.get("quality")}
+            if isinstance(item, dict) and (item.get("quality") or item.get("needs_analysis"))}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -92,7 +92,7 @@ def main():
     with args.output.open("w", encoding="utf-8") as handle:
         for row in sample: handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     print(f"Selected {len(sample)} decisions from {len(rows)} dataset examples.")
-    print(f"Excluded {len(reviewed_ids)} previously reviewed decisions.")
+    print(f"Excluded {len(reviewed_ids)} previously reviewed or flagged decisions.")
     print(f"Unique replays represented: {len({str(r.get('replay_id')) for r in sample})}")
     print(f"Review sample: {args.output.resolve()}")
     print("Selection prioritizes tactical information and replay diversity; it does not label move quality.")
