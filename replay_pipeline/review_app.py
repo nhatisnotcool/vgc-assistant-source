@@ -21,7 +21,7 @@ main{max-width:1450px;margin:20px auto;padding:0 18px;display:grid;grid-template
 .progress{height:7px;background:#303b4b;border-radius:10px;overflow:hidden;margin:10px 0}.progress>div{height:100%;background:var(--accent);width:0}
 .columns{display:grid;grid-template-columns:1fr 1fr;gap:12px}.action{background:var(--panel2);border-radius:9px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:7px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#121923;border:1px solid var(--line);padding:11px;border-radius:8px;max-height:300px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;color:#dce7f5}
-.quality{display:grid;grid-template-columns:1fr 1fr;gap:8px}.quality button{text-align:left;padding:12px}.quality button.active{border:2px solid var(--accent);background:#263b55}.quality small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.quality{display:grid;grid-template-columns:1fr 1fr;gap:8px}.quality button{text-align:left;padding:12px}.quality button.active{border:2px solid var(--accent);background:#263b55}.quality button[data-flag].active{border:2px solid var(--bad);background:#402b35}.quality small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
 textarea{width:100%;min-height:110px;resize:vertical}.field{display:grid;gap:6px;margin:12px 0}.nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.nav button{flex:1}
 .status{font-size:12px;color:var(--muted);min-height:20px}.status.ok{color:var(--good)}.status.err{color:var(--bad)}details{margin-top:10px}summary{cursor:pointer;color:var(--accent)}
 @media(max-width:900px){main{grid-template-columns:1fr}.side{order:-1}}@media(max-width:520px){.columns,.quality{grid-template-columns:1fr}header{padding:10px}}
@@ -42,7 +42,7 @@ textarea{width:100%;min-height:110px;resize:vertical}.field{display:grid;gap:6px
 <button data-quality="acceptable">Acceptable<small>Reasonable, but not best</small></button>
 <button data-quality="risky">Risky<small>High downside or poor coverage</small></button>
 <button data-quality="poor">Poor<small>Clear strategic mistake</small></button>
-<button data-quality="situation_dependent">Situation-dependent<small>Needs assumptions or matchup context</small></button></div>
+<button data-quality="situation_dependent">Situation-dependent<small>Depends on assumptions or matchup</small></button><button data-flag="needs_analysis">Unsure — needs engine analysis<small>Do not treat this as a quality label</small></button></div>
 <div class="field"><label for="confidence">Review confidence</label><select id="confidence"><option value="">Not set</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
 <div class="field"><label for="rationale">Reasoning / alternatives</label><textarea id="rationale" placeholder="Why is this choice good or bad? What were the likely alternatives? What assumptions are uncertain?"></textarea></div>
 <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div><div class="nav" style="margin-top:8px"><button id="clear">Clear review</button><button id="skip">Skip for now</button></div>
@@ -52,23 +52,24 @@ const DATA = __DATA__;
 const $ = id => document.getElementById(id);
 const choices = ["strong","acceptable","risky","poor","situation_dependent"];
 let annotations = {}, items = DATA, index = 0, saveTimer = null;
-function reviewed(row){return !!(annotations[row.example_id]||{}).quality}
+function reviewed(row){const a=annotations[row.example_id]||{};return !!a.quality||!!a.needs_analysis}
 function filtered(){const q=$("search").value.trim().toLowerCase(),f=$("filter").value;return DATA.filter(r=>(f==="all"||(f==="reviewed"&&reviewed(r))||(f==="unreviewed"&&!reviewed(r)))&&(!q||JSON.stringify(r).toLowerCase().includes(q)))}
 function pretty(v){return JSON.stringify(v??{},null,2)}
 function renderActions(id,arr){const el=$(id);el.replaceChildren();if(!Array.isArray(arr)||!arr.length){el.textContent="No recorded action";return}for(const a of arr){const d=document.createElement("div");d.className="action";d.textContent=Object.entries(a).filter(([k])=>k!=="sequence").map(([k,v])=>k+": "+(typeof v==="object"?JSON.stringify(v):String(v??""))).join("\n");el.append(d)}}
 function updateProgress(){const done=DATA.filter(reviewed).length;$("bar").style.width=(DATA.length?done/DATA.length*100:0)+"%";$("counter").textContent=(items.length?index+1:0)+" / "+items.length+" in view · "+done+" / "+DATA.length+" reviewed"}
 function render(){if(!items.length){$("heading").textContent="No matching decisions";$("meta").textContent="Try another filter or search.";["ownActions","oppActions"].forEach(x=>$(x).replaceChildren());["state","timeline","tactics"].forEach(x=>$(x).textContent="");updateProgress();return}
 index=Math.max(0,Math.min(index,items.length-1));const r=items[index],a=annotations[r.example_id]||{};
-$("heading").textContent=(r.acting_side||"side").toUpperCase()+" · Turn "+r.turn;$("reviewState").textContent=a.quality?"Reviewed":"Unreviewed";$("meta").replaceChildren();
+$("heading").textContent=(r.acting_side||"side").toUpperCase()+" · Turn "+r.turn;$("reviewState").textContent=a.quality?"Reviewed":a.needs_analysis?"Needs engine analysis":"Unreviewed";$("meta").replaceChildren();
 ["Replay "+r.replay_id,"Rating "+(r.source?.rating??"unknown"),"Battle length "+(r.battle_turns??"?")+" turns","Outcome "+(r.outcome?.won===true?"Win":r.outcome?.won===false?"Loss":"Unknown"),"ID "+r.example_id].forEach(v=>{const s=document.createElement("span");s.className="pill";s.textContent=v;$("meta").append(s)});
 renderActions("ownActions",r.actions);renderActions("oppActions",r.opponent_actions);$("state").textContent=pretty(r.state);$("timeline").textContent=pretty(r.turn_timeline);$("tactics").textContent=pretty(r.tactical_summary);
-document.querySelectorAll("[data-quality]").forEach(b=>b.classList.toggle("active",b.dataset.quality===a.quality));$("confidence").value=a.confidence||"";$("rationale").value=a.rationale||"";$("prev").disabled=index===0;$("next").disabled=index===items.length-1;updateProgress()}
+document.querySelectorAll("[data-quality]").forEach(b=>b.classList.toggle("active",b.dataset.quality===a.quality));document.querySelectorAll("[data-flag]").forEach(b=>b.classList.toggle("active",!!a.needs_analysis));$("confidence").value=a.confidence||"";$("rationale").value=a.rationale||"";$("prev").disabled=index===0;$("next").disabled=index===items.length-1;updateProgress()}
 async function persist(){ $("saveStatus").textContent="Saving…";$("saveStatus").className="status";try{const res=await fetch("/api/annotations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(annotations)});if(!res.ok)throw Error("HTTP "+res.status);$("saveStatus").textContent="Saved locally";$("saveStatus").className="status ok"}catch(e){$("saveStatus").textContent="Save failed: "+e.message;$("saveStatus").className="status err"}}
-function changed(){const r=items[index];if(!r)return;const a=annotations[r.example_id]||{};a.confidence=$("confidence").value;a.rationale=$("rationale").value;if(!a.quality&&!a.confidence&&!a.rationale)delete annotations[r.example_id];else annotations[r.example_id]=a;clearTimeout(saveTimer);saveTimer=setTimeout(persist,250);$("reviewState").textContent=a.quality?"Reviewed":"Unreviewed";updateProgress()}
-function setQuality(q){const r=items[index];if(!r)return;const a=annotations[r.example_id]||{};a.quality=q;a.confidence=$("confidence").value;a.rationale=$("rationale").value;annotations[r.example_id]=a;render();persist()}
+function changed(){const r=items[index];if(!r)return;const a=annotations[r.example_id]||{};a.confidence=$("confidence").value;a.rationale=$("rationale").value;if(!a.quality&&!a.needs_analysis&&!a.confidence&&!a.rationale)delete annotations[r.example_id];else annotations[r.example_id]=a;clearTimeout(saveTimer);saveTimer=setTimeout(persist,250);$("reviewState").textContent=a.quality?"Reviewed":a.needs_analysis?"Needs engine analysis":"Unreviewed";updateProgress()}
+function setQuality(q){const r=items[index];if(!r)return;const a=annotations[r.example_id]||{};a.quality=q;a.needs_analysis=false;a.confidence=$("confidence").value;a.rationale=$("rationale").value;annotations[r.example_id]=a;render();persist()}
+function setUnsure(){const r=items[index];if(!r)return;const a=annotations[r.example_id]||{};delete a.quality;a.needs_analysis=true;a.confidence="low";if(!a.rationale)a.rationale="Human reviewer is unsure; requires engine evaluation.";annotations[r.example_id]=a;render();persist()}
 function move(delta){if(!items.length)return;changed();index=Math.max(0,Math.min(items.length-1,index+delta));render()}
 async function init(){try{const res=await fetch("/api/annotations");if(res.ok){const d=await res.json();annotations=d.annotations||d}}catch(e){}items=filtered();render();$("saveStatus").textContent="Ready · local only";$("saveStatus").className="status ok"}
-$("qualities").addEventListener("click",e=>{const b=e.target.closest("[data-quality]");if(b)setQuality(b.dataset.quality)});
+$("qualities").addEventListener("click",e=>{const q=e.target.closest("[data-quality]"),u=e.target.closest("[data-flag]");if(q)setQuality(q.dataset.quality);else if(u)setUnsure()});
 $("confidence").addEventListener("change",changed);$("rationale").addEventListener("input",changed);
 $("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);$("skip").onclick=()=>move(1);
 $("clear").onclick=()=>{const r=items[index];if(!r)return;delete annotations[r.example_id];render();persist()};
@@ -120,7 +121,11 @@ def main():
                 if not isinstance(raw, dict): raise ValueError("Expected annotation object")
                 allowed = {"strong","acceptable","risky","poor","situation_dependent"}
                 valid_ids = {str(r.get("example_id")) for r in rows}
-                clean = {}
+                existing_data = json.loads(ann_path.read_text(encoding="utf-8")) if ann_path.exists() else {}
+                existing = existing_data.get("annotations", existing_data) if isinstance(existing_data, dict) else {}
+                if not isinstance(existing, dict): existing = {}
+                # Preserve annotations for decisions outside the currently loaded sample.
+                clean = {str(k): v for k, v in existing.items() if str(k) not in valid_ids and isinstance(v, dict)}
                 for key, val in raw.items():
                     if key not in valid_ids or not isinstance(val, dict): continue
                     quality = val.get("quality")
@@ -128,6 +133,7 @@ def main():
                     confidence = val.get("confidence")
                     if confidence not in (None,"","high","medium","low"): confidence = ""
                     clean[key] = {"quality":quality,"confidence":confidence,
+                                  "needs_analysis":bool(val.get("needs_analysis", False)),
                                   "rationale":str(val.get("rationale") or "")[:5000]}
                 ann_path.write_text(json.dumps({"version":1,"annotations":clean},ensure_ascii=False,indent=2),encoding="utf-8")
                 body=b'{"ok":true}';self.send_response(200);self.send_header("Content-Type","application/json")
